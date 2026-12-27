@@ -1,0 +1,55 @@
+/* ---- Integración con Divi ----------------------------------------------------------
+   Lo que hace falta para que los bloques del prototipo (div.inv-p dentro de un módulo de Código)
+   se vean igual que en prototipo/index.html. build.py lo agrega al final de prototipo.css.
+   Las secciones de Divi llevan la clase "inv-sec" (la pone docs/divi/build_prototipo.py);
+   :has() cubre los bloques pegados a mano sin esa clase. */
+
+/* Todo a lo ancho: sección, fila, columna y módulo de Divi sin padding, sin ancho máximo y sin fondo */
+.et_pb_section.inv-sec,
+.et_pb_section:has(> .et_pb_row .inv-p){padding:0!important;background:transparent!important}
+.et_pb_section.inv-sec > .et_pb_row,
+.et_pb_section:has(> .et_pb_row .inv-p) > .et_pb_row{width:100%!important;max-width:none!important;padding:0!important;margin:0!important}
+.et_pb_section.inv-sec .et_pb_column,
+.et_pb_section:has(> .et_pb_row .inv-p) .et_pb_column{width:100%!important;margin:0!important;padding:0!important}
+.et_pb_section.inv-sec .et_pb_module,
+.et_pb_section:has(> .et_pb_row .inv-p) .et_pb_module{margin:0!important;padding:0!important}
+.et_pb_code_inner > .inv-p{display:block}
+/* El header es semitransparente: su contenedor no puede tener el fondo arena del resto de los bloques */
+.inv-p.inv-p--header,.inv-p.inv-p--footer{background:transparent}
+
+/* Página: color de base, sin fondo blanco de Divi, sin scroll lateral */
+body.inv-proto{background:var(--arena)}
+body.inv-proto #page-container,
+body.inv-proto #et-main-area,
+body.inv-proto #main-content{background:transparent;overflow:visible}
+body.inv-proto{overflow-x:clip}
+
+/* Divi pone color, peso y padding a los títulos y a los párrafos: los bloques usan los del prototipo */
+.inv-p h1,.inv-p h2,.inv-p h3,.inv-p h4{color:inherit;padding-bottom:0}
+.inv-p p{padding-bottom:0}
+.inv-p ul,.inv-p ol{line-height:inherit}
+
+/* Header en el Theme Builder: el contenedor de Divi es el que queda fijo arriba */
+body.inv-proto .et-l--header{position:sticky;top:0;z-index:99}
+.et-l--header .inv-p .site-header{position:relative}
+body.admin-bar.inv-proto .et-l--header{top:32px}
+@media (max-width:782px){ body.admin-bar.inv-proto .et-l--header{top:46px} }
+@media (max-width:600px){ body.admin-bar.inv-proto .et-l--header{top:0} }
+/* Con el menú móvil abierto, el panel fijo tiene que tapar también la barra de admin */
+@media (max-width:980px){ .inv-p .nav.open{z-index:100001} .inv-p .site-header.menu-open .menu-btn,.inv-p .site-header.menu-open .brand{z-index:100002} }
+
+/* El header y el footer viejos de Divi no se usan cuando hay Theme Builder */
+body.inv-proto.et-tb-has-header #main-header,
+body.inv-proto.et-tb-has-footer #main-footer{display:none}
+
+/* Journal: el módulo Blog de Divi (clase "inv-blog") con el aspecto de las tarjetas del prototipo */
+.inv-blog .et_pb_ajax_pagination_container,.inv-blog .et_pb_salvattore_content{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.inv-blog .et_pb_salvattore_content > .column{display:contents}
+.inv-blog .et_pb_post{background:var(--arena);border:0!important;border-radius:24px;padding:24px!important;margin:0!important;display:grid;gap:12px;align-content:start}
+.inv-blog .et_pb_post .entry-featured-image-url{border-radius:16px;overflow:hidden;margin:0}
+.inv-blog .entry-title{font-family:var(--display);font-weight:400;font-size:26px!important;line-height:1.05!important;padding:0!important}
+.inv-blog .entry-title a{color:var(--ink)}
+.inv-blog .post-meta{font:500 13px/1 var(--body)!important;letter-spacing:.14em;text-transform:uppercase;color:var(--bordo)!important}
+.inv-blog .post-content,.inv-blog .post-content p{font-size:15px;color:var(--ink-soft)}
+@media (max-width:980px){ .inv-blog .et_pb_ajax_pagination_container,.inv-blog .et_pb_salvattore_content{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:720px){ .inv-blog .et_pb_ajax_pagination_container,.inv-blog .et_pb_salvattore_content{grid-template-columns:1fr} }

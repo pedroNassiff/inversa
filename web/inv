@@ -1,0 +1,574 @@
+#!/usr/bin/env bash
+# inv — entornos y despliegue de inversaestudio.com
+#
+# Entornos: un archivo por entorno en envs/<nombre>.env (local, staging, production).
+# El código (child theme) sube con deploy. El contenido (base y uploads) se mueve con sync.
+# Regla: el código va hacia arriba (local → staging → producción) y el contenido hacia abajo,
+# salvo el día del lanzamiento (sync staging production).
+#
+# Compatible con el bash 3.2 de macOS.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+THEME_SLUG="divi-child-inversa"
+THEME_DIR="$ROOT/theme/$THEME_SLUG"
+LOCAL_DIR="$ROOT/local"
+COMPOSE_FILE="$LOCAL_DIR/docker-compose.yml"
+BACKUP_DIR="$ROOT/backups"
+DRY="${INV_DRY:-0}"
+
+# Plugins que mandan datos, mails o cachean: apagados fuera de producción, encendidos en producción.
+TRACKING_PLUGINS="cookiebot woocommerce-google-adwords-conversion-tracking-tag pixel-manager-for-woocommerce google-site-kit"
+NONPROD_OFF_PLUGINS="$TRACKING_PLUGINS wp-mail-smtp post-smtp fluent-smtp easy-wp-smtp wordfence all-in-one-wp-security-and-firewall wp-rocket litespeed-cache w3-total-cache wp-super-cache autoptimize sg-cachepress jetpack updraftplus all-in-one-wp-migration"
+
+# ---------------------------------------------------------------- utilidades
+say()  { printf '\033[1m> %s\033[0m\n' "$*" >&2; }
+info() { printf '  %s\n' "$*" >&2; }
+warn() { printf '\033[33m! %s\033[0m\n' "$*" >&2; }
+die()  { printf '\033[31mx %s\033[0m\n' "$*" >&2; exit 1; }
+q()    { printf '%q' "$1"; }
+qa()   { local out="" a; for a in "$@"; do out="$out $(q "$a")"; done; printf '%s' "${out# }"; }
+run()  { if [ "$DRY" = 1 ]; then printf '  [dry] %s\n' "$*" >&2; else eval "$*"; fi; }
+randpass() { python3 -c 'import secrets;print(secrets.token_urlsafe(12))'; }
+now()  { date +%Y%m%d-%H%M%S; }
+
+env_file() {
+	local f="$ROOT/envs/$1.env"
+	[ -f "$f" ] || die "No existe envs/$1.env (copiá envs/$1.env.example y completalo)."
+	printf '%s' "$f"
+}
+
+# cfg ENV CLAVE [defecto]
+cfg() {
+	local f v
+	# cfg suele llamarse dentro de $(...): un exit ahí no pararía el script. Por eso se manda TERM al proceso principal ($$).
+	f="$ROOT/envs/$1.env"
+	[ -f "$f" ] || { warn "No existe envs/$1.env (copiá envs/$1.env.example y completalo)."; kill -TERM $$; }
+	v="$(sed -n "s/^$2=//p" "$f" | tail -1)"
+	v="${v%%#*}"
+	v="$(printf '%s' "$v" | sed -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+	case "$v" in "~/"*) v="$HOME/${v#\~/}" ;; esac
+	[ -n "$v" ] || v="${3:-}"
+	printf '%s' "$v"
+}
+
+need() { local v; v="$(cfg "$1" "$2")"; [ -n "$v" ] || die "Falta $2 en envs/$1.env"; printf '%s' "$v"; }
+driver()  { cfg "$1" DRIVER ssh; }
+is_local() { [ "$(driver "$1")" = docker ]; }
+url_of()  { need "$1" URL | sed 's#/*$##'; }
+host_of() { url_of "$1" | sed -e 's#^[a-z]*://##' -e 's#/.*##'; }
+wp_path() { need "$1" WP_PATH | sed 's#/*$##'; }
+
+# DRIVER=ftps: hosting sin SSH. Solo sube el child theme (lftp, FTPS). No hay shell: sin wp-cli, base ni sync.
+is_ftp()   { [ "$(driver "$1")" = ftps ]; }
+need_ssh() { if is_ftp "$1"; then die "$1 usa DRIVER=ftps: solo sube el tema. Para esto hace falta SSH."; fi; return 0; }
+ftp_host() { need "$1" FTP_HOST; }
+ftp_user() { need "$1" FTP_USER; }
+ftp_path() { need "$1" FTP_PATH | sed 's#/*$##'; }   # carpeta del tema, relativa al usuario FTP
+lq() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g')"; }   # cita para lftp
+
+# Contraseña FTP: llavero de macOS (./inv ftp-pass <env>). Nunca en envs/.
+ftp_pass() {
+	local e="$1" user pass
+	user="$(ftp_user "$e")"
+	pass="$(security find-generic-password -s "inv-ftps-$e" -a "$user" -w 2>/dev/null || true)"
+	if [ -z "$pass" ]; then
+		[ -t 0 ] || die "No hay contraseña FTP para $e. En una terminal: ./inv ftp-pass $e"
+		read -r -s -p "  Contraseña FTP de $user (no se guarda): " pass; printf '\n' >&2
+		[ -n "$pass" ] || die "Sin contraseña."
+	fi
+	printf '%s' "$pass"
+}
+
+# Corre comandos de lftp contra el FTPS de un entorno. La clave va en un archivo temporal, no en la línea de comandos.
+ftp_lftp() { # ENV "comandos de lftp"
+	local e="$1" cmds="$2" rc host user pass verify st=0
+	if [ "$DRY" = 1 ]; then printf '  [dry] lftp ftps://%s: %s\n' "$(ftp_host "$e")" "$cmds" >&2; return 0; fi
+	command -v lftp >/dev/null || die "Falta lftp (brew install lftp)."
+	host="$(ftp_host "$e")"; user="$(ftp_user "$e")"; pass="$(ftp_pass "$e")"
+	# FTP_VERIFY_CERT=0 apaga solo la verificación del certificado (la conexión sigue cifrada). Por defecto: yes.
+	case "$(cfg "$e" FTP_VERIFY_CERT yes)" in 0|no) verify=no ;; *) verify=yes ;; esac
+	rc="$(mktemp)"
+	{
+		printf '%s\n' 'set ftp:ssl-force true' 'set ftp:ssl-protect-data true' "set ssl:verify-certificate $verify" 'set net:connection-limit 1' 'set mirror:parallel-transfer-count 1' 'set net:max-retries 6' 'set net:reconnect-interval-base 5' 'set net:reconnect-interval-multiplier 1' 'set net:timeout 30'
+		printf 'open -u "%s","%s" "ftp://%s"\n' "$(printf '%s' "$user" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g')" "$(printf '%s' "$pass" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g')" "$host"
+		printf '%s\nbye\n' "$cmds"
+	} > "$rc"
+	lftp -f "$rc" || st=$?
+	rm -f "$rc"
+	return $st
+}
+
+ssh_base() {
+	local e="$1" key port
+	key="$(cfg "$e" SSH_KEY)"; port="$(cfg "$e" SSH_PORT 22)"
+	printf 'ssh -p %s -o ServerAliveInterval=30' "$(q "$port")"
+	if [ -n "$key" ]; then printf ' -i %s -o IdentitiesOnly=yes' "$(q "$key")"; fi
+}
+ssh_rsh() { ssh_base "$1"; }   # para rsync -e
+ssh_dest() { printf '%s@%s' "$(need "$1" SSH_USER)" "$(need "$1" SSH_HOST)"; }
+
+# Comando (string) que corre un shell en la carpeta de WP del entorno remoto.
+remote_cmd() { # ENV "comando" [tty]
+	local e="$1" cmd="$2" tty="${3:-}"
+	printf '%s %s %s %s' "$(ssh_base "$e")" "${tty:+-t}" "$(q "$(ssh_dest "$e")")" "$(q "cd $(q "$(wp_path "$e")") && $cmd")"
+}
+
+# Comando (string) para wp-cli en cualquier entorno.
+wp_cmd() { # ENV args...
+	local e="$1"; shift
+	if is_local "$e"; then
+		printf 'docker compose -f %s --profile cli run --rm -T cli wp %s' "$(q "$COMPOSE_FILE")" "$(qa "$@")"
+	else
+		remote_cmd "$e" "$(cfg "$e" WP_CLI wp) $(qa "$@")"
+	fi
+}
+wp()     { local e="$1"; shift; run "$(wp_cmd "$e" "$@")"; }
+wp_q()   { local e="$1"; shift; run "$(wp_cmd "$e" "$@") >/dev/null 2>&1 || true"; }
+
+# Ruta a wp-content: local en disco, remota como user@host:/ruta
+content_path() { # ENV subcarpeta
+	if is_local "$1"; then printf '%s/wp-content/%s' "$LOCAL_DIR" "$2"
+	else printf '%s:%s/wp-content/%s' "$(ssh_dest "$1")" "$(wp_path "$1")" "$2"; fi
+}
+
+confirm_target() { # ENV acción
+	local e="$1" what="$2" host ans
+	[ "$(cfg "$e" PROTECTED 0)" = 1 ] || return 0
+	host="$(host_of "$e")"
+	warn "Vas a $what en $e ($host)."
+	if [ -n "${INV_CONFIRM:-}" ]; then [ "$INV_CONFIRM" = "$host" ] || die "INV_CONFIRM no coincide con $host"; return 0; fi
+	[ -t 0 ] || die "Sin terminal para confirmar. Usá INV_CONFIRM=$host."
+	read -r -p "  Escribí el dominio para confirmar: " ans
+	[ "$ans" = "$host" ] || die "Cancelado."
+}
+
+need_docker() {
+	command -v docker >/dev/null || die "Falta Docker (Docker Desktop u OrbStack)."
+	[ "$DRY" = 1 ] || docker info >/dev/null 2>&1 || die "Docker no está corriendo."
+}
+
+local_up() {
+	need_docker
+	mkdir -p "$LOCAL_DIR/wp-content"
+	run "docker compose -f $(q "$COMPOSE_FILE") up -d --wait db wordpress"
+	if [ "$DRY" != 1 ]; then
+		local i; for i in $(seq 1 40); do
+			docker compose -f "$COMPOSE_FILE" exec -T wordpress test -f /var/www/html/wp-config.php && return 0
+			sleep 2
+		done
+		die "WordPress no terminó de arrancar."
+	fi
+}
+
+git_build() {
+	local sha="nogit" dirty=""
+	if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+		sha="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo nohead)"
+		[ -z "$(git -C "$ROOT" status --porcelain -- theme 2>/dev/null)" ] || dirty=".dirty"
+	fi
+	printf '%s-%s%s' "$(date +%Y%m%d%H%M)" "$sha" "$dirty"
+}
+
+# ---------------------------------------------------------------- comandos
+
+cmd_help() { sed -n '/^# USO/,/^# FIN/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^USO$/d' -e '/^FIN$/d'; }
+# USO
+# Uso: ./inv [--dry] <comando> ...
+#
+# Local (Docker)
+#   up | down | reset              levantar, apagar o borrar el WordPress local
+#   import <archivo.wpress>        cargar un backup de All-in-One WP Migration en local
+#
+# Cualquier entorno (local, staging, production)
+#   check <env>                    probar conexión, PHP, wp-cli, rsync y tema activo
+#   deploy <env>                   subir el child theme (guarda la versión anterior)
+#   rollback <env>                 volver al child theme anterior
+#   sync <desde> <hacia> [--db] [--uploads] [--plugins] [--themes] [--all]
+#                                  copiar contenido entre entornos (por defecto: --db --uploads)
+#   backup <env>                   descargar la base a backups/
+#   setup <env>                    instalar WordPress en un entorno vacío (ej: staging nuevo)
+#   wp <env> <args...>             correr wp-cli (ej: ./inv wp staging plugin list)
+#   ssh <env>                      abrir una terminal en el servidor
+#   zip                            armar el zip del tema para subirlo a mano
+#   ftp-pass <env>                 guardar en el llavero la contraseña FTP (entornos con DRIVER=ftps)
+#
+# DRIVER=ftps (hosting sin SSH): deploy, rollback y check suben/bajan solo el tema, por FTPS.
+# Los demás comandos (backup, sync, setup, wp, ssh) necesitan SSH y se rechazan.
+#
+# --dry muestra los comandos sin ejecutarlos.
+# FIN
+
+cmd_up()    { local_up; say "Local en $(url_of local)"; }
+cmd_down()  { need_docker; run "docker compose -f $(q "$COMPOSE_FILE") down"; }
+cmd_reset() {
+	need_docker
+	warn "Borra la base local y local/wp-content."
+	[ -n "${INV_YES:-}" ] || { read -r -p "  ¿Seguro? (s/N) " a; [ "$a" = s ] || die "Cancelado."; }
+	run "docker compose -f $(q "$COMPOSE_FILE") down -v"
+	run "rm -rf $(q "$LOCAL_DIR/wp-content")"
+	say "Local borrado. ./inv up para empezar de cero."
+}
+
+cmd_check() {
+	local e="${1:?Falta el entorno}"
+	say "Chequeando $e ($(url_of "$e"))"
+	if is_ftp "$e"; then check_ftp "$e"; return 0; fi
+	if is_local "$e"; then
+		need_docker
+		run "docker compose -f $(q "$COMPOSE_FILE") ps"
+	else
+		run "$(remote_cmd "$e" "echo \"  carpeta: \$(pwd)\"; echo \"  php: \$(php -r 'echo PHP_VERSION;')\"; command -v rsync >/dev/null && echo '  rsync: sí' || echo '  rsync: NO (deploy por rsync no va a andar)'; test -f wp-config.php && echo '  wp-config.php: sí' || echo '  wp-config.php: NO'")"
+	fi
+	run "$(wp_cmd "$e" --info) | sed -n '1,4p' || echo '  wp-cli: no responde'"
+	run "$(wp_cmd "$e" core version --extra) 2>/dev/null || true"
+	run "$(wp_cmd "$e" theme list --status=active,parent --fields=name,status,version) 2>/dev/null || true"
+	if [ "$DRY" != 1 ]; then
+		local code
+		code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$(url_of "$e")/" || echo 000)"
+		info "HTTP $(url_of "$e")/ → $code"
+	fi
+}
+
+cmd_backup() {
+	local e="${1:?Falta el entorno}" file
+	need_ssh "$e"
+	mkdir -p "$BACKUP_DIR"
+	file="$BACKUP_DIR/$e-$(now).sql.gz"
+	say "Backup de la base de $e → ${file#$ROOT/}"
+	is_local "$e" && local_up
+	run "$(wp_cmd "$e" db export - --add-drop-table) | gzip > $(q "$file")"
+	printf '%s' "$file"
+}
+
+# Antes de subir, guarda lo que hay en el servidor en backups/theme-<env>-<fecha>/ (sirve para el rollback).
+deploy_ftp() { # ENV BUILD
+	local e="$1" build="$2" stage snap remote
+	remote="$(ftp_path "$e")"
+	stage="$(mktemp -d)"
+	cp -Rp "$THEME_DIR" "$stage/$THEME_SLUG"   # -p conserva fechas: --only-newer sube solo lo cambiado
+	printf '%s\n' "$build" > "$stage/$THEME_SLUG/BUILD"
+	find "$stage" -name '.DS_Store' -delete
+	# layouts/ son contenido para la herramienta de páginas (wp-admin), no hace falta en el servidor: es pesado y el FTP lo corta.
+	rm -rf "$stage/$THEME_SLUG/layouts"
+	# Permisos legibles por el servidor web (archivos generados pueden salir 600 y dan 403).
+	find "$stage/$THEME_SLUG" -type f -exec chmod 644 {} +
+	find "$stage/$THEME_SLUG" -type d -exec chmod 755 {} +
+
+	snap="$BACKUP_DIR/theme-$e-$(now)"
+	say "Deploy $build → $e (FTPS)"
+	info "guardando la versión actual en ${snap#$ROOT/}"
+	run "mkdir -p $(q "$snap")"
+	ftp_lftp "$e" "mirror $(lq "$remote") $(lq "$snap")" || warn "no pude guardar la versión actual (si no había tema todavía, está bien). Sigo con la subida: si es un error de conexión, va a fallar ahí."
+	info "subiendo archivos"
+	# Los .mp4 (video) no van con el tema: se suben aparte, en trozos (el FTP corta archivos grandes).
+	# Por defecto sube solo lo cambiado (--only-newer). INV_FULL=1 fuerza subir todo (usar tras un deploy cortado).
+	local ONLY='--only-newer'; [ "${INV_FULL:-0}" = 1 ] && ONLY=''
+	ftp_lftp "$e" "set cmd:fail-exit yes
+mirror -R --delete $ONLY --verbose --exclude-glob .DS_Store --exclude-glob '*.mp4' $(lq "$stage/$THEME_SLUG") $(lq "$remote")"
+	rm -rf "$stage"
+	after_code_change "$e"
+}
+
+rollback_ftp() { # ENV
+	local e="$1" snap="" d
+	for d in "$BACKUP_DIR"/theme-"$e"-*; do
+		case "$d" in *.revertido) continue ;; esac
+		[ -d "$d" ] && [ -f "$d/style.css" ] && snap="$d"
+	done
+	[ -n "$snap" ] || die "No hay versión anterior guardada en ${BACKUP_DIR#$ROOT/}/ para $e."
+	say "Rollback de $e a ${snap#$ROOT/}"
+	ftp_lftp "$e" "set cmd:fail-exit yes
+mirror -R --delete --verbose --exclude-glob .DS_Store $(lq "$snap") $(lq "$(ftp_path "$e")")"
+	run "mv $(q "$snap") $(q "$snap.revertido")"
+	after_code_change "$e"
+	info "Esa copia quedó marcada como .revertido: el próximo rollback vuelve una versión más atrás."
+}
+
+# Chequeo para DRIVER=ftps: lo que se puede comprobar sin shell.
+check_ftp() { # ENV
+	local e="$1" code
+	info "driver ftps: sin shell, no hay PHP ni wp-cli que revisar"
+	# Se lista la carpeta padre (wp-content/themes): la del tema todavía no existe antes del primer deploy.
+	if ftp_lftp "$e" "cls -1 $(lq "$(dirname "$(ftp_path "$e")")")" >/dev/null 2>&1; then
+		info "FTP: conecta y encuentra $(dirname "$(ftp_path "$e")")"
+		if ftp_lftp "$e" "cls -1 $(lq "$(ftp_path "$e")")" >/dev/null 2>&1; then
+			info "FTP: el tema ya está en el servidor"
+		else
+			info "FTP: el tema todavía no está subido (se crea con ./inv deploy $e)"
+		fi
+	else
+		warn "FTP: no pude listar $(dirname "$(ftp_path "$e")") (revisá FTP_HOST, FTP_USER, FTP_PATH y la contraseña)"
+	fi
+	if [ "$DRY" != 1 ]; then
+		code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$(url_of "$e")/" || echo 000)"
+		info "HTTP $(url_of "$e")/ → $code"
+	fi
+}
+
+cmd_deploy() {
+	local e="${1:?Falta el entorno}" build stage
+	if is_local "$e"; then say "En local el tema está montado en vivo: no hace falta deploy."; return 0; fi
+	[ -f "$THEME_DIR/style.css" ] || die "No encuentro el tema en $THEME_DIR"
+	build="$(git_build)"
+	if [ "$(cfg "$e" PROTECTED 0)" = 1 ]; then
+		case "$build" in *.dirty|*nogit*|*nohead*) die "A producción solo se sube código commiteado (git status limpio en theme/)." ;; esac
+	fi
+	confirm_target "$e" "subir el tema $build"
+
+	if is_ftp "$e"; then
+		deploy_ftp "$e" "$build"
+		say "Listo: $build en $(url_of "$e") (si algo falla: ./inv rollback $e)"
+		return 0
+	fi
+
+	stage="$(mktemp -d)"
+	cp -R "$THEME_DIR" "$stage/$THEME_SLUG"
+	printf '%s\n' "$build" > "$stage/$THEME_SLUG/BUILD"
+	find "$stage" -name '.DS_Store' -delete
+
+	local remote_theme rsh
+	remote_theme="$(wp_path "$e")/wp-content/themes/$THEME_SLUG"
+	rsh="$(ssh_rsh "$e")"
+	say "Deploy $build → $e"
+	info "guardando la versión actual como $THEME_SLUG.prev"
+	run "$(remote_cmd "$e" "if [ -d wp-content/themes/$THEME_SLUG ]; then rm -rf wp-content/themes/$THEME_SLUG.prev && cp -a wp-content/themes/$THEME_SLUG wp-content/themes/$THEME_SLUG.prev; fi")"
+	info "subiendo archivos"
+	run "rsync -az --delete --exclude=.DS_Store -e $(q "$rsh") $(q "$stage/$THEME_SLUG/") $(q "$(ssh_dest "$e"):$remote_theme/")"
+	rm -rf "$stage"
+	after_code_change "$e"
+	say "Listo: $build en $(url_of "$e") (si algo falla: ./inv rollback $e)"
+}
+
+cmd_rollback() {
+	local e="${1:?Falta el entorno}"
+	is_local "$e" && die "En local no hay rollback: usá git."
+	confirm_target "$e" "volver al tema anterior"
+	if is_ftp "$e"; then rollback_ftp "$e"; return 0; fi
+	say "Rollback del tema en $e"
+	run "$(remote_cmd "$e" "test -d wp-content/themes/$THEME_SLUG.prev || { echo 'No hay versión anterior guardada'; exit 1; }; rm -rf wp-content/themes/$THEME_SLUG.failed; mv wp-content/themes/$THEME_SLUG wp-content/themes/$THEME_SLUG.failed && mv wp-content/themes/$THEME_SLUG.prev wp-content/themes/$THEME_SLUG")"
+	after_code_change "$e"
+	info "La versión que falló quedó en $THEME_SLUG.failed"
+}
+
+after_code_change() {
+	local e="$1" code
+	if ! is_ftp "$e"; then
+		wp_q "$e" cache flush
+		run "$(remote_cmd "$e" "rm -rf wp-content/et-cache/* 2>/dev/null; true")"
+	else
+		info "Sin shell no se puede limpiar el caché. Si se ven estilos viejos: Divi → Opciones del tema → Constructor → Avanzado → Borrar caché de CSS estático."
+	fi
+	if [ "$DRY" != 1 ]; then
+		code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$(url_of "$e")/" || echo 000)"
+		case "$code" in
+			200|301|302|401) info "HTTP $code en $(url_of "$e")/" ;;
+			*) warn "La home responde HTTP $code. Revisá y, si hace falta, ./inv rollback $e" ;;
+		esac
+	fi
+}
+
+# Reemplaza las URLs de un entorno por las de otro (http/https, con y sin www, y escapadas en JSON).
+replace_urls() { # DESDE HACIA
+	local from="$1" to="$2" fhost thost turl
+	fhost="$(host_of "$from")"; fhost="${fhost#www.}"
+	thost="$(host_of "$to")"; turl="$(url_of "$to")"
+	[ "$(url_of "$from")" != "$turl" ] || return 0
+	say "URLs: $fhost → $turl"
+	local scheme h esc_to
+	esc_to="$(printf '%s' "$turl" | sed 's#/#\\/#g')"
+	for scheme in https http; do
+		for h in "www.$fhost" "$fhost"; do
+			wp "$to" search-replace "$scheme://$h" "$turl" --all-tables --skip-columns=guid --precise --quiet
+			wp "$to" search-replace "$scheme:\\/\\/$h" "$esc_to" --all-tables --skip-columns=guid --precise --quiet
+		done
+	done
+	wp "$to" search-replace "//$fhost" "//$thost" --all-tables --skip-columns=guid --precise --quiet
+}
+
+# Ajustes según el destino: fuera de producción, nada de tracking ni indexación.
+post_sync() { # ENV
+	local e="$1" p
+	if [ "$(cfg "$e" PROTECTED 0)" = 1 ]; then
+		wp "$e" option update blog_public 1 --quiet
+		for p in $TRACKING_PLUGINS; do
+			run "$(wp_cmd "$e" plugin is-installed "$p") >/dev/null 2>&1 && $(wp_cmd "$e" plugin activate "$p" --quiet) || true"
+		done
+	else
+		wp "$e" option update blog_public 0 --quiet
+		for p in $NONPROD_OFF_PLUGINS; do
+			run "$(wp_cmd "$e" plugin deactivate "$p" --quiet) >/dev/null 2>&1 || true"
+		done
+	fi
+	if is_local "$e"; then local_admin; fi
+	wp_q "$e" cache flush
+	wp_q "$e" rewrite flush
+	if ! is_local "$e"; then run "$(remote_cmd "$e" "rm -rf wp-content/et-cache/* 2>/dev/null; true")"; fi
+	run "rm -rf $(q "$LOCAL_DIR/wp-content/et-cache")/* 2>/dev/null || true"
+}
+
+local_admin() {
+	local pass
+	pass="$(randpass)"
+	run "$(wp_cmd local user get localadmin) >/dev/null 2>&1 && $(wp_cmd local user update localadmin --user_pass="$pass" --quiet) || $(wp_cmd local user create localadmin localadmin@inversa.local --role=administrator --user_pass="$pass" --quiet)"
+	[ "$DRY" = 1 ] || printf 'localadmin / %s\n' "$pass" > "$LOCAL_DIR/.credenciales-local"
+	info "usuario local: localadmin (contraseña en local/.credenciales-local)"
+}
+
+sync_dir() { # DESDE HACIA subcarpeta
+	local from="$1" to="$2" sub="$3" del="--delete" ex="--exclude=$THEME_SLUG --exclude=$THEME_SLUG.prev --exclude=$THEME_SLUG.failed --exclude=.DS_Store"
+	[ "$(cfg "$to" PROTECTED 0)" = 1 ] && del=""   # en producción nunca se borra nada al copiar
+	say "Archivos: wp-content/$sub ($from → $to)"
+	if is_local "$to"; then mkdir -p "$LOCAL_DIR/wp-content/$sub"; fi
+	if ! is_local "$from" && ! is_local "$to" && [ "$(ssh_dest "$from")" = "$(ssh_dest "$to")" ]; then
+		# Mismo servidor: se copia allá mismo, sin pasar por esta máquina.
+		local src dst
+		src="$(q "$(wp_path "$from")/wp-content/$sub/")"; dst="$(q "$(wp_path "$to")/wp-content/$sub/")"
+		run "$(remote_cmd "$to" "mkdir -p $dst; if command -v rsync >/dev/null; then rsync -a $del $ex $src $dst; else cp -a $src. $dst; fi")"
+	elif ! is_local "$from" && ! is_local "$to"; then
+		local tmp; tmp="$(mktemp -d)"
+		run "rsync -az $ex -e $(q "$(ssh_rsh "$from")") $(q "$(content_path "$from" "$sub")/") $(q "$tmp/")"
+		run "rsync -az $del $ex -e $(q "$(ssh_rsh "$to")") $(q "$tmp/") $(q "$(content_path "$to" "$sub")/")"
+		rm -rf "$tmp"
+	else
+		local rsh_env="$from"; is_local "$from" && rsh_env="$to"
+		run "rsync -az $del $ex -e $(q "$(ssh_rsh "$rsh_env")") $(q "$(content_path "$from" "$sub")/") $(q "$(content_path "$to" "$sub")/")"
+	fi
+}
+
+cmd_sync() {
+	local from="${1:?Falta el origen}" to="${2:?Falta el destino}"; shift 2
+	[ "$from" != "$to" ] || die "Origen y destino son el mismo entorno."
+	need_ssh "$from"; need_ssh "$to"
+	local do_db=0 do_up=0 do_pl=0 do_th=0
+	[ $# -gt 0 ] || set -- --db --uploads
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--db) do_db=1 ;; --uploads) do_up=1 ;; --plugins) do_pl=1 ;; --themes) do_th=1 ;;
+			--all) do_db=1; do_up=1; do_pl=1; do_th=1 ;;
+			*) die "Opción desconocida: $1" ;;
+		esac; shift
+	done
+	local what=""
+	[ $do_db = 1 ] && what="$what base"; [ $do_up = 1 ] && what="$what uploads"
+	[ $do_pl = 1 ] && what="$what plugins"; [ $do_th = 1 ] && what="$what temas"
+	confirm_target "$to" "REEMPLAZAR${what} con lo de $from"
+	{ is_local "$from" || is_local "$to"; } && local_up
+
+	if [ $do_db = 1 ]; then
+		cmd_backup "$to" >/dev/null
+		say "Base: $from → $to"
+		local fprefix tprefix
+		fprefix="$( [ "$DRY" = 1 ] && echo wp_ || eval "$(wp_cmd "$from" db prefix)" | tr -d '\r\n')"
+		tprefix="$( [ "$DRY" = 1 ] && echo wp_ || eval "$(wp_cmd "$to" db prefix)" | tr -d '\r\n')"
+		# En local se vacía la base; en el hosting el usuario no suele poder borrarla:
+		# el dump trae DROP TABLE, así que las tablas se reemplazan igual.
+		if is_local "$to"; then wp "$to" db reset --yes --quiet; fi
+		run "$(wp_cmd "$from" db export - --add-drop-table) | $(wp_cmd "$to" db import -)"
+		if [ "$fprefix" != "$tprefix" ]; then
+			info "prefijo de tablas: $tprefix → $fprefix (se ajusta wp-config de $to)"
+			wp "$to" config set table_prefix "$fprefix" --type=variable --quiet
+		fi
+		replace_urls "$from" "$to"
+	fi
+	[ $do_up = 1 ] && sync_dir "$from" "$to" uploads
+	[ $do_pl = 1 ] && sync_dir "$from" "$to" plugins
+	[ $do_th = 1 ] && sync_dir "$from" "$to" themes
+	post_sync "$to"
+	say "Sync $from → $to terminado. $(url_of "$to")"
+}
+
+cmd_import() {
+	local file="${1:-}"
+	[ -n "$file" ] || file="$(ls -t "$LOCAL_DIR"/*.wpress 2>/dev/null | head -1 || true)"
+	[ -n "$file" ] && [ -f "$file" ] || die "No encuentro el .wpress (pasalo como argumento o dejalo en local/)."
+	command -v python3 >/dev/null || die "Falta python3 (xcode-select --install)."
+	local need free tmp old
+	need=$(( $(wc -c <"$file") * 3 / 1024 / 1024 / 1024 + 2 ))
+	free="$(df -k "$LOCAL_DIR" | awk 'NR==2{print int($4/1024/1024)}')"
+	[ "$free" -ge "$need" ] || die "Poco disco: hay ${free} GB libres y hacen falta unos ${need} GB."
+
+	tmp="$LOCAL_DIR/.import"
+	say "Desarmando $(basename "$file")"
+	run "rm -rf $(q "$tmp") && python3 $(q "$ROOT/ops/wpress_extract.py") $(q "$file") $(q "$tmp") wp_"
+	old="$( [ "$DRY" = 1 ] && echo https://inversaestudio.com || python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print((d.get("SiteURL") or d.get("HomeURL")).rstrip("/"))' "$tmp/package.json")"
+	info "sitio de origen: $old"
+
+	local_up
+	say "Copiando wp-content"
+	mkdir -p "$LOCAL_DIR/wp-content"
+	run "rsync -a --exclude=$THEME_SLUG --exclude=et-cache --exclude=cache $(q "$tmp/wp-content/") $(q "$LOCAL_DIR/wp-content/")"
+	say "Importando la base"
+	wp local db reset --yes --quiet
+	run "$(wp_cmd local db import -) < $(q "$tmp/database.sql")"
+
+	# replace_urls lee las URLs de envs: armamos un entorno temporal con la URL de origen.
+	printf 'DRIVER=ssh\nURL=%s\n' "$old" > "$ROOT/envs/.origen.env"
+	replace_urls .origen local
+	rm -f "$ROOT/envs/.origen.env"
+	if [ "$DRY" = 1 ] || [ -d "$LOCAL_DIR/wp-content/themes/Divi" ]; then
+		wp local theme activate "$THEME_SLUG" --quiet
+		info "tema activo: $THEME_SLUG (para ver el original: ./inv wp local theme activate Divi)"
+	else
+		warn "El backup no trae Divi: el child theme no se puede activar."
+	fi
+	post_sync local
+	run "rm -rf $(q "$tmp")"
+	say "Listo: $(url_of local)  ·  login: $(url_of local)/minimax o /wp-admin"
+}
+
+cmd_setup() {
+	local e="${1:?Falta el entorno}"
+	is_local "$e" && { cmd_up; return; }
+	need_ssh "$e"
+	[ "$(cfg "$e" PROTECTED 0)" = 1 ] && die "setup no se usa sobre producción."
+	local db_name db_user db_host
+	db_name="$(need "$e" DB_NAME)"; db_user="$(need "$e" DB_USER)"; db_host="$(cfg "$e" DB_HOST localhost)"
+	say "Instalando WordPress en $e ($(wp_path "$e"))"
+	run "$(remote_cmd "$e" "test -f wp-config.php && { echo '  ya hay un WordPress acá: no toco nada'; exit 3; } || true")"
+	wp "$e" core download --locale=es_ES --skip-content
+	info "Te va a pedir la contraseña de la base de datos de $e (no se guarda en ningún lado)."
+	run "$(remote_cmd "$e" "$(cfg "$e" WP_CLI wp) config create --dbname=$(q "$db_name") --dbuser=$(q "$db_user") --dbhost=$(q "$db_host") --prompt=dbpass" tty)"
+	wp "$e" config set WP_ENVIRONMENT_TYPE staging --quiet
+	wp "$e" config set DISALLOW_FILE_EDIT true --raw --quiet
+	run "$(remote_cmd "$e" "mkdir -p wp-content/themes wp-content/plugins wp-content/uploads")"
+	say "WordPress instalado. Siguiente: ./inv sync production $e --all && ./inv deploy $e"
+}
+
+cmd_wp()  { local e="${1:?Falta el entorno}"; shift; need_ssh "$e"; is_local "$e" && local_up; wp "$e" "$@"; }
+cmd_ssh() {
+	local e="${1:?Falta el entorno}"
+	need_ssh "$e"
+	is_local "$e" && die "En local: docker compose -f local/docker-compose.yml exec wordpress bash"
+	run "$(remote_cmd "$e" "exec \$SHELL -l" tty)"
+}
+
+cmd_ftppass() {
+	local e="${1:?Falta el entorno}" user
+	is_ftp "$e" || die "$e no usa DRIVER=ftps."
+	user="$(ftp_user "$e")"
+	if [ "$DRY" = 1 ]; then info "[dry] guardar en el llavero la contraseña de $user (inv-ftps-$e)"; return 0; fi
+	[ -t 0 ] || die "Corré esto en una terminal."
+	say "Contraseña FTP de $user para $e → llavero de macOS"
+	# -w sin valor: macOS la pide en la terminal, sin mostrarla ni dejarla en el historial.
+	security add-generic-password -U -s "inv-ftps-$e" -a "$user" -w
+	info "Guardada. ./inv deploy $e la usa sola."
+}
+
+cmd_zip() {
+	local out="$ROOT/dist/$THEME_SLUG.zip" stage
+	mkdir -p "$ROOT/dist"; stage="$(mktemp -d)"
+	cp -R "$THEME_DIR" "$stage/"; git_build > "$stage/$THEME_SLUG/BUILD"
+	find "$stage" -name '.DS_Store' -delete
+	rm -f "$out"; (cd "$stage" && zip -qr "$out" "$THEME_SLUG"); rm -rf "$stage"
+	say "${out#$ROOT/}"
+}
+
+# ---------------------------------------------------------------- entrada
+[ "${1:-}" = "--dry" ] && { DRY=1; shift; }
+case "${1:-help}" in
+	help|-h|--help) cmd_help ;;
+	up|down|reset|check|backup|deploy|rollback|sync|import|setup|wp|ssh|zip|ftp-pass)
+		c="$1"; shift; "cmd_${c//-/}" "$@" ;;
+	*) cmd_help; die "Comando desconocido: $1" ;;
+esac

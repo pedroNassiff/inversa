@@ -1,0 +1,13 @@
+# secretos y datos de entorno
+envs/*.env
+!envs/local.env
+envs/.origen.env
+backups/
+dist/
+# local
+local/wp-content/
+local/.import/
+local/.credenciales-local
+local/divi/*.zip
+local/*.wpress
+.DS_Store

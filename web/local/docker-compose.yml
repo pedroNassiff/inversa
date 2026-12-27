@@ -1,0 +1,60 @@
+# WordPress local de Inversa: http://localhost:8080 (se maneja con ./inv up | down | reset)
+# wp-content vive en local/wp-content para poder sincronizarlo con rsync contra staging/producción.
+# El child theme se monta encima desde theme/, así que lo que edites se ve al recargar.
+name: inversa
+
+x-wp-env: &wp-env
+  WORDPRESS_DB_HOST: db
+  WORDPRESS_DB_USER: wp
+  WORDPRESS_DB_PASSWORD: wp
+  WORDPRESS_DB_NAME: wp
+
+x-wp-volumes: &wp-volumes
+  - wp_core:/var/www/html
+  - ./wp-content:/var/www/html/wp-content
+  - ../theme/divi-child-inversa:/var/www/html/wp-content/themes/divi-child-inversa
+
+services:
+  db:
+    image: mariadb:11.8          # misma versión que el hosting
+    environment:
+      MARIADB_DATABASE: wp
+      MARIADB_USER: wp
+      MARIADB_PASSWORD: wp
+      MARIADB_ROOT_PASSWORD: root
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  wordpress:
+    image: wordpress:php8.3-apache   # mismo PHP que el hosting
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    environment:
+      <<: *wp-env
+      WORDPRESS_DEBUG: "1"
+    volumes:
+      - wp_core:/var/www/html
+      - ./wp-content:/var/www/html/wp-content
+      - ../theme/divi-child-inversa:/var/www/html/wp-content/themes/divi-child-inversa
+      - ./php.ini:/usr/local/etc/php/conf.d/inversa.ini:ro
+
+  cli:
+    image: wordpress:cli-php8.3
+    profiles: ["cli"]
+    user: "33:33"
+    depends_on:
+      - wordpress
+    environment: *wp-env
+    volumes: *wp-volumes
+
+volumes:
+  db_data:
+  wp_core:

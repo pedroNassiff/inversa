@@ -1,0 +1,48 @@
+# --- Sistema y editores ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# --- Claude Code (config local y memoria personal) ---
+.claude/settings.local.json
+
+# --- Assets de diseño y archivos de origen pesados (no son código) ---
+*.zip
+Elementos_inversa/
+*.psd
+*.ai
+*.mp4
+!web/theme/divi-child-inversa/assets/video/header-mar.mp4
+*.mov
+
+# --- Datos, backups y secretos (ver también web/.gitignore) ---
+*.sql
+*.sql.gz
+*.wpress
+*.env
+!web/envs/local.env
+wp-config*.php
+backups/
+web/backups/
+web/envs/*.env
+!web/envs/local.env
+
+# --- Builds y temporales ---
+dist/
+*.bak
+*.part
+*.rc
+__pycache__/
+*.pyc
+node_modules/
+*.log
+
+# --- Originales de fotos (se usan las versiones .jpg/.png) ---
+*.HEIC
+*.heic
+
+# --- Local de herramientas y sesiones ---
+.claude/
+tool-results/
+scratchpad/

@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inversa — Prototipo Inicio</title>
+<style>
+@font-face{font-family:"Geloura";src:url(data:font/woff2;base64,__F_GELOURA__) format("woff2");font-display:swap}
+@font-face{font-family:"Juturu";font-weight:300;src:url(data:font/woff2;base64,__F_JL__) format("woff2");font-display:swap}
+@font-face{font-family:"Juturu";font-weight:400;src:url(data:font/woff2;base64,__F_JR__) format("woff2");font-display:swap}
+@font-face{font-family:"Juturu";font-weight:500;src:url(data:font/woff2;base64,__F_JM__) format("woff2");font-display:swap}
+/* Plan: un mundo visual único (marca Inversa), sin modo oscuro alternativo. Secciones que alternan arena / caqui / cacao, como mareas. */
+:root{
+  --arena:#E2DABD; --caqui:#CDC697; --cacao:#20130E; --bordo:#7B3E43;
+  --oliva:#707346; --rosa:#B26E6F; --rosa-claro:#D3A5A2;
+  --ink:#20130E; --ink-soft:#4a3a30;
+  --display:"Geloura", "Cormorant Garamond", Georgia, serif;
+  --body:"Juturu", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --ease-agua:cubic-bezier(.22,1,.36,1);
+  --gutter:clamp(18px,5vw,72px);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--arena);color:var(--ink);font-family:var(--body);font-weight:300;font-size:18px;line-height:1.6;-webkit-font-smoothing:antialiased}
+img,svg{max-width:100%}
+h1,h2,h3{font-family:var(--display);font-weight:400;line-height:1.05;margin:0;text-wrap:balance;letter-spacing:-.01em}
+p{margin:0}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--bordo);outline-offset:3px;border-radius:4px}
+
+/* Cinta de prototipo */
+.proto-bar{background:var(--bordo);color:var(--arena);font:500 13px/1.4 var(--body);letter-spacing:.02em;padding:8px var(--gutter);display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap;position:relative;z-index:60}
+.proto-bar button{all:unset;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* Header */
+.site-header{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px var(--gutter);background:color-mix(in srgb,var(--cacao) 88%,transparent);backdrop-filter:blur(8px);color:var(--arena)}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
+.brand svg{display:block}
+#hd-seal{width:46px;height:46px}
+.wordmark{height:30px;width:auto}
+.nav{display:flex;gap:clamp(14px,2vw,28px);align-items:center;font:500 15px/1 var(--body);letter-spacing:.03em}
+.nav a{text-decoration:none;opacity:.88;transition:opacity .4s var(--ease-agua)}
+.nav a:hover{opacity:1}
+.langs{display:flex;gap:6px;font:500 13px/1 var(--body);opacity:.8}
+.langs b{border-bottom:1px solid currentColor}
+.nav-langs{display:none;gap:18px;margin-top:18px;font:500 15px/1 var(--body);letter-spacing:.1em}
+.nav-langs b{border-bottom:1px solid currentColor}
+.menu-btn{all:unset;display:none;cursor:pointer;font:500 15px/1 var(--body);border:1px solid currentColor;border-radius:999px;padding:9px 16px}
+
+/* Botones: el fondo sube como una ola */
+.btn{--btn-c:var(--cacao);--btn-bg:transparent;--btn-line:currentColor;--btn-fill:var(--cacao);--btn-ink:var(--arena);
+  position:relative;display:inline-flex;align-items:center;gap:10px;overflow:hidden;isolation:isolate;padding:14px 26px;border-radius:999px;
+  color:var(--btn-c);background:var(--btn-bg);border:1px solid var(--btn-line);font:500 15px/1 var(--body);letter-spacing:.04em;text-decoration:none;
+  transition:color .6s var(--ease-agua) .05s,border-color .6s var(--ease-agua)}
+.btn::before{content:"";position:absolute;inset:-40% -10%;z-index:-1;background:var(--btn-fill);border-radius:45% 55% 0 0/30% 30% 0 0;transform:translateY(105%);transition:transform .8s var(--ease-agua)}
+.btn.btn:hover,.btn.btn:focus-visible{color:var(--btn-ink);border-color:var(--btn-fill)}
+.btn:hover::before,.btn:focus-visible::before{transform:translateY(8%)}
+.btn.solid{--btn-c:var(--cacao);--btn-bg:var(--arena);--btn-line:var(--arena);--btn-fill:var(--bordo);--btn-ink:var(--arena)}
+.btn.dark{--btn-c:var(--cacao);--btn-fill:var(--cacao);--btn-ink:var(--arena)}
+.btn.light{--btn-c:var(--arena);--btn-fill:var(--arena);--btn-ink:var(--cacao)}
+
+/* Hero */
+.hero{position:relative;min-height:clamp(560px,86vh,820px);display:grid;align-items:end;color:var(--arena);background:var(--cacao);overflow:hidden}
+#water{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(32,19,14,.35) 0%,rgba(32,19,14,.15) 45%,rgba(32,19,14,.78) 100%);pointer-events:none}
+.hero-inner{position:relative;z-index:2;padding:0 var(--gutter) clamp(90px,12vh,140px);display:grid;gap:26px;max-width:1100px}
+.hero h1{font-size:clamp(46px,7.4vw,104px)}
+.hero p.lead{max-width:44ch;font-size:clamp(17px,1.5vw,20px);opacity:.92}
+.hero .ctas{display:flex;gap:14px;flex-wrap:wrap}
+.video-note{position:absolute;z-index:3;right:var(--gutter);top:22px;font:500 12px/1.3 var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--arena);opacity:.6}
+.wave-text{position:absolute;z-index:2;left:0;right:0;bottom:8px;width:100%;height:auto;pointer-events:none}
+.wave-text text{font-family:var(--display);font-size:30px;fill:var(--caqui)}
+
+/* Separadores ondulados */
+.sep-wrap{display:block;line-height:0}
+.sep{display:block;width:100%;height:auto;margin:0;color:var(--caqui)}
+.sep path{fill:currentColor}
+
+section{padding:clamp(72px,10vw,140px) var(--gutter)}
+.wrap{max-width:1180px;margin:0 auto}
+.kicker{font:500 13px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--bordo)}
+
+/* Intro */
+.intro{display:grid;gap:56px}
+.intro h2{font-size:clamp(40px,6vw,84px);max-width:13ch}
+.intro .lead{font-size:clamp(19px,1.8vw,23px);max-width:52ch;color:var(--ink-soft)}
+.pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(22px,3vw,44px)}
+.pillar{display:grid;gap:12px;align-content:start;padding-top:22px;border-top:1px solid color-mix(in srgb,var(--cacao) 30%,transparent)}
+.pillar h3{font-size:28px}
+.pillar p{font-size:17px;color:var(--ink-soft)}
+
+/* Clases */
+.clases{background:var(--caqui)}
+.sec-head{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;margin-bottom:48px}
+.sec-head h2{font-size:clamp(40px,5vw,68px)}
+.families{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.family{background:var(--arena);border-radius:28px;padding:26px 24px 28px;display:grid;gap:16px;align-content:start;transition:transform .8s var(--ease-agua)}
+.family:hover{transform:translateY(-6px)}
+.family .seal-mini{width:92px;height:92px;color:var(--cacao)}
+.family .seal-mini svg{width:100%;height:100%;display:block}
+.seal [data-flow]{opacity:0}
+.brand{cursor:pointer}
+.family h3{font-size:30px}
+.family ul{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:16px}
+.family li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px dashed color-mix(in srgb,var(--cacao) 22%,transparent)}
+.chip{font:500 11px/1 var(--body);letter-spacing:.06em;padding:4px 8px;border-radius:999px;background:var(--oliva);color:var(--arena)}
+.family .wline{height:10px;width:100%;color:var(--rosa)}
+.family:hover .wline path{animation:ondula 2.4s var(--ease-agua) infinite alternate}
+@keyframes ondula{to{transform:translateX(-18px)}}
+
+/* Horario */
+.horario .note{font-size:14px;color:var(--ink-soft);max-width:60ch}
+.week{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.day{background:color-mix(in srgb,var(--caqui) 45%,var(--arena));border-radius:22px;padding:18px 16px;display:grid;gap:10px;align-content:start}
+.day h3{font-size:24px;display:flex;justify-content:space-between;align-items:baseline}
+.day h3 small{font:500 11px/1 var(--body);letter-spacing:.08em;opacity:.6}
+.slot{background:var(--arena);border-radius:14px;padding:10px 12px;display:grid;gap:2px;font-size:14px;line-height:1.35}
+.slot time{font:500 13px/1 var(--body);font-variant-numeric:tabular-nums;color:var(--bordo)}
+.slot strong{font-weight:500}
+.slot span{opacity:.7;font-size:13px}
+.weekend{margin-top:56px;font-family:var(--display);font-size:24px}
+
+/* Formaciones */
+.formaciones{position:relative;background:var(--cacao);color:var(--arena);overflow:hidden}
+.formaciones .giant-wrap{position:absolute;right:5%;bottom:7%;height:80%;display:grid;justify-items:center;pointer-events:none;color:var(--caqui)}
+.formaciones .giant{height:100%;width:auto;display:block}
+.formaciones .floor{width:150%;height:auto;margin-top:-6px;color:var(--rosa)}
+.formaciones .giant path,.formaciones .floor path{fill:currentColor}
+.formaciones .content{position:relative;z-index:1;max-width:620px;display:grid;gap:26px}
+.formaciones h2{font-size:clamp(44px,6vw,86px)}
+.formaciones .kicker{color:var(--rosa-claro)}
+.prog{display:grid;gap:12px}
+.prog a{display:flex;justify-content:space-between;gap:16px;padding:18px 0;border-top:1px solid rgba(226,218,189,.25);text-decoration:none;font-size:19px}
+.prog a em{font-style:normal;font-size:13px;opacity:.6;letter-spacing:.06em;text-transform:uppercase}
+.todo{display:inline-block;font:500 11px/1 var(--body);letter-spacing:.08em;text-transform:uppercase;padding:5px 9px;border-radius:999px;border:1px dashed currentColor;opacity:.75}
+
+/* Retiro + Alquiler */
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.card-big{border-radius:32px;padding:clamp(28px,4vw,52px);display:grid;gap:18px;align-content:start;min-height:360px}
+.card-big h2{font-size:clamp(36px,4vw,56px)}
+.card-big.rosa{background:var(--rosa-claro)}
+.card-big.oliva{background:var(--oliva);color:var(--arena)}
+.card-big.oliva .btn{--btn-c:var(--arena);--btn-fill:var(--arena);--btn-ink:var(--oliva)}
+.facts{display:flex;gap:10px;flex-wrap:wrap;font-size:15px}
+.facts span{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.28)}
+
+/* Somos */
+.somos{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(32px,6vw,96px);align-items:center}
+.photo-seal{position:relative;aspect-ratio:4/5;border-radius:999px 999px 28px 28px;overflow:hidden;background:radial-gradient(120% 80% at 50% 20%,var(--rosa-claro),var(--rosa) 70%,var(--bordo));display:grid;place-items:center;color:var(--arena)}
+.photo-seal svg{width:52%;height:auto;opacity:.9}
+.photo-seal figcaption{position:absolute;bottom:16px;left:0;right:0;text-align:center;font:500 12px/1.3 var(--body);letter-spacing:.08em;text-transform:uppercase;opacity:.8}
+.somos h2{font-size:clamp(40px,5vw,72px)}
+.somos .txt{display:grid;gap:22px}
+.somos p{color:var(--ink-soft);max-width:54ch}
+.invert{height:110px;width:auto;color:var(--bordo)}
+.invert path{fill:currentColor}
+
+/* Journal */
+.journal{background:var(--caqui)}
+.posts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.post{background:var(--arena);border-radius:24px;padding:24px;display:grid;gap:12px;align-content:start;text-decoration:none}
+.post .thumb{aspect-ratio:3/2;border-radius:16px;background:var(--cacao);display:grid;place-items:center;color:var(--caqui)}
+.post .thumb svg{height:70%;width:auto}
+.post .thumb path{fill:currentColor}
+.post h3{font-size:26px}
+.post p{font-size:15px;color:var(--ink-soft)}
+
+/* Footer */
+footer{background:var(--cacao);color:var(--arena);padding:72px var(--gutter) 40px}
+.foot{display:grid;grid-template-columns:2fr 1fr 1fr;gap:40px;max-width:1180px;margin:0 auto}
+.foot h3{font-size:26px;margin-bottom:12px}
+.foot p,.foot li{font-size:15px;opacity:.85}
+.foot ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.legal{max-width:1180px;margin:48px auto 0;padding-top:20px;border-top:1px solid rgba(226,218,189,.2);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px;opacity:.65}
+
+/* Loader */
+#loader{position:fixed;inset:0;z-index:100;background:var(--cacao);display:grid;place-items:center}
+#loader .count{position:absolute;left:50%;top:calc(50% - min(23vmin,170px) - 46px);transform:translateX(-50%);font:400 22px/1 var(--display);color:var(--arena);opacity:.7;font-variant-numeric:tabular-nums}
+#ld-seal{width:min(46vmin,340px);height:auto;color:var(--arena);overflow:visible}
+#ld-seal path{fill:currentColor}
+#loader.done{display:none}
+
+@media (max-width:980px){
+  .families{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .week{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nav{display:none}
+  .nav.open{display:flex;position:fixed;inset:0;z-index:70;flex-direction:column;align-items:center;justify-content:center;gap:clamp(14px,3vh,26px);padding:90px var(--gutter) 40px;background:var(--cacao);font:400 clamp(34px,9vw,50px)/1.1 var(--display);letter-spacing:0;text-align:center}
+  .nav.open a{opacity:1}
+  .nav.open .nav-langs{display:flex}
+  .site-header.menu-open{backdrop-filter:none;background:var(--cacao)}
+  .menu-btn{display:inline-block;position:relative;z-index:80}
+  .site-header .brand{position:relative;z-index:80}
+}
+@media (max-width:720px){
+  body{font-size:17px}
+  .pillars,.duo,.posts,.foot,.somos{grid-template-columns:1fr}
+  .families,.week{grid-template-columns:1fr}
+  .langs{display:none}
+  .formaciones .giant-wrap{opacity:.2;right:-18%;height:70%}
+  .wave-text text{font-size:64px}
+  .hero-inner{padding-bottom:110px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+<div class="proto-bar" role="note">
+  <span>Propuesta de diseño · Inicio · versión 1 · el agua simula el video del mar y las fotos reales se suman en la próxima versión</span>
+  <button type="button" id="replay">Ver el loader otra vez</button>
+</div>
+
+<div id="loader" aria-hidden="true">
+  <div class="count" id="ld-count">0</div>
+  __LOADER_SVG__
+</div>
+
+<header class="site-header">
+  <a class="brand" href="#inicio" aria-label="Inversa, inicio">
+    __HEADER_SEAL__
+    __WORDMARK__
+  </a>
+  <nav class="nav" id="nav" aria-label="Principal">
+    <a href="#clases">Clases</a>
+    <a href="#horario">Horario</a>
+    <a href="#formaciones">Formaciones</a>
+    <a href="#retiro">Talleres y retiros</a>
+    <a href="#alquiler">Alquiler de sala</a>
+    <a href="#journal">Journal</a>
+    <a href="#somos">Somos</a>
+    <div class="nav-langs" aria-label="Idioma"><b>ES</b><span>CA</span><span>EN</span></div>
+  </nav>
+  <div class="langs" aria-label="Idioma"><b>ES</b><span>CA</span><span>EN</span></div>
+  <button class="menu-btn" id="menu" type="button" aria-expanded="false" aria-controls="nav">Menú</button>
+</header>
+
+<main id="inicio">
+  <section class="hero" aria-labelledby="h1" style="padding:0">
+    <canvas id="water" aria-hidden="true"></canvas>
+    <span class="video-note">Video del mar · aquí</span>
+    <div class="hero-inner">
+      <h1 id="h1">Handstands, yoga y movimiento en Poblenou</h1>
+      <p class="lead">Clases de handstand, yoga y entrenamiento corporal progresivo frente al mar, en Barcelona. Te acompañamos desde cero hasta niveles avanzados.</p>
+      <div class="ctas">
+        <a class="btn solid" href="#horario">Reservar una clase</a>
+        <a class="btn light" href="#clases">Ver las clases</a>
+      </div>
+    </div>
+    <svg class="wave-text" viewBox="0 0 1440 120" aria-hidden="true">
+      <path id="wavepath" d="M-40 86 C 180 40, 340 110, 560 72 S 920 30, 1100 70 S 1380 100, 1500 60" fill="none"/>
+      <text><textPath id="wavetp" href="#wavepath" startOffset="4%">· una comunidad viva y en movimiento · un espacio donde reconectar lo que nunca debió sentirse separado ·</textPath></text>
+    </svg>
+  </section>
+
+  __SEP_ARENA__
+
+  <section aria-labelledby="intro-h">
+    <div class="wrap intro">
+      <span class="kicker">Inversa Estudio</span>
+      <h2 id="intro-h">Una comunidad viva y en movimiento.</h2>
+      <p class="lead">Tu espacio en Poblenou para practicar, explorar el movimiento consciente y desarrollar tus habilidades físicas y mentales, en un entorno cuidado, técnico y cercano.</p>
+      <div class="pillars">
+        <div class="pillar reveal"><h3>Movimiento como práctica</h3><p>Verticales, flexibilidad activa y control motor, con progresiones pensadas para cada cuerpo.</p></div>
+        <div class="pillar reveal"><h3>Naturaleza como contexto</h3><p>Un estudio frente al mar. El agua, el sol y el viento están en la práctica y en todo lo que hacemos.</p></div>
+        <div class="pillar reveal"><h3>Comunidad como eje</h3><p>Un espacio profesional y seguro para conectar con el cuerpo, la naturaleza y las personas.</p></div>
+      </div>
+    </div>
+  </section>
+
+  __SEP_CAQUI__
+
+  <section class="clases" id="clases" aria-labelledby="clases-h">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="clases-h">Nuestras clases</h2>
+        <a class="btn dark" href="#horario">Ver el horario</a>
+      </div>
+      <div class="families">
+        <article class="family reveal">
+          <div class="seal-mini" aria-hidden="true">__SEAL_4__</div>
+          <h3>Handstands e invertidas</h3>
+          <ul><li>Flexi y handstands</li><li>Handstands</li><li>Handstands avanzados</li><li>Vinyasa focus invertidas</li></ul>
+          __WLINE__
+        </article>
+        <article class="family reveal">
+          <div class="seal-mini" aria-hidden="true">__SEAL_logo__</div>
+          <h3>Yoga</h3>
+          <ul><li>Power Vinyasa</li><li>Deep Vinyasa</li><li>Vinyasa <span class="chip">ENG/RUS</span></li><li>Rocket III</li><li>Astro-Yoga <span class="chip">ENG</span></li></ul>
+          __WLINE__
+        </article>
+        <article class="family reveal">
+          <div class="seal-mini" aria-hidden="true">__SEAL_2__</div>
+          <h3>Fuerza y movimiento</h3>
+          <ul><li>Calistenia</li><li>Animal Flow</li></ul>
+          __WLINE__
+        </article>
+        <article class="family reveal">
+          <div class="seal-mini" aria-hidden="true">__SEAL_3__</div>
+          <h3>Somático</h3>
+          <ul><li>Bioenergética</li></ul>
+          __WLINE__
+        </article>
+      </div>
+    </div>
+  </section>
+
+  __SEP_ARENA2__
+
+  <section class="horario" id="horario" aria-labelledby="horario-h">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 id="horario-h">Esta semana en Inversa</h2>
+        <p class="note">Vista previa con el horario de octubre. En la web, este bloque es el widget de Eversports: se actualiza solo y desde ahí se reserva.</p>
+      </div>
+      <div class="week">
+        <div class="day reveal"><h3>Lunes <small>DILLUNS · MON</small></h3>
+          <div class="slot"><time>9:30</time><strong>Flexi y handstands</strong><span>Flor · 1:30</span></div>
+          <div class="slot"><time>18:30</time><strong>Flexi y handstands</strong><span>Flor · 1:15</span></div>
+          <div class="slot"><time>19:45</time><strong>Handstands</strong><span>Flor · 1:45</span></div></div>
+        <div class="day reveal"><h3>Martes <small>DIMARTS · TUE</small></h3>
+          <div class="slot"><time>10:00</time><strong>Vinyasa (ENG/RUS)</strong><span>Kate · 1:30</span></div>
+          <div class="slot"><time>16:45</time><strong>Deep Vinyasa</strong><span>Flor · 1:15</span></div>
+          <div class="slot"><time>18:00</time><strong>Calistenia</strong><span>Lauti · 1:00</span></div>
+          <div class="slot"><time>19:10</time><strong>Handstands avanzados</strong><span>Flor · 2:00</span></div></div>
+        <div class="day reveal"><h3>Miércoles <small>DIMECRES · WED</small></h3>
+          <div class="slot"><time>8:00</time><strong>Power Vinyasa</strong><span>Lala · 1:15</span></div>
+          <div class="slot"><time>9:30</time><strong>Calistenia</strong><span>Aritz · 1:00</span></div>
+          <div class="slot"><time>19:45</time><strong>Bioenergética</strong><span>Flor Chaves · 2:00</span></div></div>
+        <div class="day reveal"><h3>Jueves <small>DIJOUS · THU</small></h3>
+          <div class="slot"><time>7:45</time><strong>Astro-Yoga (ENG)</strong><span>Caro</span></div>
+          <div class="slot"><time>9:30</time><strong>Flexi y handstands</strong><span>Flor · 1:30</span></div>
+          <div class="slot"><time>17:00</time><strong>Rocket III</strong><span>Ceci · 1:30</span></div>
+          <div class="slot"><time>18:30</time><strong>Calistenia</strong><span>Lauti · 1:00</span></div>
+          <div class="slot"><time>19:30</time><strong>Handstands</strong><span>Juli Salomon · 1:00</span></div></div>
+        <div class="day reveal"><h3>Viernes <small>DIVENDRES · FRI</small></h3>
+          <div class="slot"><time>14:30</time><strong>Vinyasa focus invertidas</strong><span>Isa · 1:00</span></div>
+          <div class="slot"><time>16:00</time><strong>Handstands</strong><span>Flor · 1:45</span></div>
+          <div class="slot"><time>18:00</time><strong>Animal Flow</strong><span>Lala · 1:15</span></div>
+          <div class="slot"><time>19:15</time><strong>Vinyasa (ENG/RUS)</strong><span>Kate · 1:30</span></div></div>
+      </div>
+      <p class="weekend">Fines de semana: talleres y eventos.</p>
+    </div>
+  </section>
+
+  <section class="formaciones" id="formaciones" aria-labelledby="form-h">
+    <div class="giant-wrap">__GIANT__ __FLOOR__</div>
+    <div class="content">
+      <span class="kicker">Formaciones</span>
+      <h2 id="form-h">Aprender a enseñar el mundo del revés</h2>
+      <p>Programas para profundizar en la técnica de las invertidas y en cómo acompañar a otros en el proceso, con la metodología de Inversa: biomecánica, flexibilidad activa, control motor y entrenamiento progresivo.</p>
+      <div class="prog">
+        <a href="#formaciones"><span>Formación en verticales <span class="todo">nombre a definir</span></span><em>Próxima edición</em></a>
+        <a href="#formaciones"><span>Formación en flexibilidad activa <span class="todo">a validar</span></span><em>Lista de espera</em></a>
+        <a href="#formaciones"><span>Mentoría para profes</span><em>Consultar</em></a>
+      </div>
+      <div><a class="btn light" href="#formaciones">Ver formaciones</a></div>
+    </div>
+  </section>
+
+  <section aria-label="Retiro y alquiler de sala">
+    <div class="wrap duo">
+      <article class="card-big rosa reveal" id="retiro">
+        <span class="kicker">Retiro · diciembre</span>
+        <h2>El arte y la ciencia de sostenernos del revés</h2>
+        <p>Verticales, base técnica, movimiento acrobático y masaje thai. Días para expandir la práctica y crear comunidad.</p>
+        <div class="facts"><span>Fechas: a confirmar</span><span>Poblenou</span></div>
+        <div><a class="btn dark" href="#retiro">Quiero ser parte</a></div>
+      </article>
+      <article class="card-big oliva reveal" id="alquiler">
+        <span class="kicker" style="color:var(--caqui)">Alquiler de sala</span>
+        <h2>Un espacio frente al mar para tu práctica</h2>
+        <p>Para profes que buscan dónde dar sus clases, talleres o sesiones individuales.</p>
+        <div class="facts"><span>Precio por hora: a confirmar</span><span>Capacidad: a confirmar</span></div>
+        <div><a class="btn" href="#alquiler">Consultar disponibilidad por WhatsApp</a></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="somos" aria-labelledby="somos-h">
+    <div class="wrap somos">
+      <figure class="photo-seal" style="margin:0">
+        <img src="/wp-content/themes/divi-child-inversa/assets/img/flor-vertical.jpg" alt="Flor dos Santos, creadora de Inversa" width="900" height="1600" loading="lazy" style="width:100%;height:100%;object-fit:cover;position:absolute;inset:0">
+      </figure>
+      <div class="txt">
+        __INVERT__
+        <span class="kicker">Somos</span>
+        <h2 id="somos-h">El cuerpo y el movimiento como forma de expresión</h2>
+        <p>Inversa nace del deseo de compartir una investigación constante del cuerpo en movimiento, sostenida en la curiosidad, la precisión y la presencia. Integramos herramientas del circo, la danza y el yoga en una educación física contemporánea y holística.</p>
+        <p>No repetimos fórmulas: observamos, investigamos y adaptamos la práctica a las posibilidades reales de cada persona.</p>
+        <div><a class="btn dark" href="#somos">Conocer a Flor y al equipo</a></div>
+      </div>
+    </div>
+  </section>
+
+  __SEP_CAQUI2__
+
+  <section class="journal" id="journal" aria-labelledby="journal-h">
+    <div class="wrap">
+      <div class="sec-head"><h2 id="journal-h">Journal</h2><a class="btn dark" href="#journal">Leer el Journal</a></div>
+      <div class="posts">
+        <a class="post reveal" href="#journal"><div class="thumb">__THUMB_A__</div><span class="kicker">Cuerpo y sistema nervioso</span><h3>Sistema nervioso y aprendizaje</h3><p>Cómo aprende el cuerpo un gesto nuevo, y por qué la paciencia es parte de la técnica.</p></a>
+        <a class="post reveal" href="#journal"><div class="thumb">__THUMB_B__</div><span class="kicker">Técnica <span class="todo">borrador</span></span><h3>Cómo empezar con el handstand</h3><p>Lo que necesitás antes de tu primera vertical: muñecas, hombros, core y miedo a caer.</p></a>
+        <a class="post reveal" href="#journal"><div class="thumb">__THUMB_C__</div><span class="kicker">Método Inversa <span class="todo">borrador</span></span><h3>Flexibilidad activa vs. pasiva</h3><p>Por qué no alcanza con estirar, y cómo construimos rango de movimiento con fuerza.</p></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot">
+    <div>
+      <a class="brand" href="#inicio" aria-label="Inversa, inicio">__HEADER_SEAL2__ __WORDMARK__</a>
+      <p style="margin-top:18px;max-width:38ch">Handstands, yoga y movimiento frente al mar, en Poblenou, Barcelona.</p>
+    </div>
+    <div><h3>Visitanos</h3><ul><li>Passeig Garcia Faria 21</li><li>Poblenou, Barcelona</li><li>Lunes a viernes · findes con talleres</li></ul></div>
+    <div><h3>Hablemos</h3><ul><li>Instagram @inversa.bcn</li><li>WhatsApp 664 193 880</li><li>hola@inversaestudio.com</li></ul></div>
+  </div>
+  <div class="legal"><span>© 2026 Inversa Estudio</span><span>Aviso legal · Privacidad · Cookies</span><span>ES · CA · EN</span></div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/MorphSVGPlugin.min.js"></script>
+<script>
+const FIGS = __FIGS_JSON__;
+const OUT = __OUT_JSON__;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* Menú mobile */
+const menu=document.getElementById('menu'), nav=document.getElementById('nav');
+const hdr=document.querySelector('.site-header');
+function setMenu(o){nav.classList.toggle('open',o);hdr.classList.toggle('menu-open',o);menu.setAttribute('aria-expanded',o);menu.textContent=o?'Cerrar':'Menú';document.body.style.overflow=o?'hidden':'';
+  if(o&&window.gsap&&!reduce)gsap.fromTo('#nav a',{y:24,opacity:0},{y:0,opacity:1,duration:.6,stagger:.04,ease:'expo.out',overwrite:true})}
+menu.addEventListener('click',()=>setMenu(!nav.classList.contains('open')));
+nav.addEventListener('click',e=>{if(e.target.tagName==='A')setMenu(false)});
+
+/* Agua: simulación del video del header (líneas de luz sobre agua al atardecer) */
+(function water(){
+  const c=document.getElementById('water'); if(!c) return; const x=c.getContext('2d');
+  let w,h,dpr=Math.min(devicePixelRatio||1,2),t=0;
+  function size(){w=c.clientWidth;h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;x.setTransform(dpr,0,0,dpr,0,0)}
+  size(); addEventListener('resize',size);
+  const bands=70;
+  function frame(){
+    const g=x.createLinearGradient(0,0,0,h);
+    g.addColorStop(0,'#3a2716');g.addColorStop(.45,'#5a3d1f');g.addColorStop(.7,'#2b1a10');g.addColorStop(1,'#140b07');
+    x.fillStyle=g;x.fillRect(0,0,w,h);
+    for(let i=0;i<bands;i++){
+      const yb=(i/bands)*h*1.1-h*.05, depth=i/bands;
+      const amp=4+depth*14, freq=.004+(1-depth)*.004, sp=.25+depth*.6;
+      x.beginPath();
+      for(let px=-20;px<=w+20;px+=14){
+        const y=yb+Math.sin(px*freq+t*sp+i*1.7)*amp+Math.sin(px*freq*2.3-t*sp*.7+i)*amp*.4;
+        px===-20?x.moveTo(px,y):x.lineTo(px,y);
+      }
+      const glow=Math.max(0,Math.sin(t*.35+i*.9))*(1-Math.abs(depth-.42)*1.6);
+      x.strokeStyle=`rgba(${232-depth*40},${176-depth*60},${104-depth*50},${.05+glow*.32})`;
+      x.lineWidth=1+depth*5;x.stroke();
+    }
+    if(!reduce){t+=.016;requestAnimationFrame(frame)}
+  }
+  frame();
+})();
+
+/* Flujo genérico del sello: la silueta fluye entre posturas y al llegar aparece la figura con detalle.
+   Se usa en el loader, en el hover del logo y en las cards de clases. */
+const SEQ=['4','2','3','logo'];
+function poseChain(from,to,full){const i=SEQ.indexOf(from);const out=[];for(let k=1;k<=SEQ.length;k++){const p=SEQ[(i+k)%SEQ.length];out.push(p);if(!full&&p===to)break;if(full&&k===SEQ.length)break}return out}
+function sealFlow(svg,{from,to,full=false,step=.5}={}){
+  const fig=svg.querySelector('[data-fig]'),flow=svg.querySelector('[data-flow]');
+  from=from||svg.dataset.rest||'logo';to=to||svg.dataset.rest||'logo';
+  const chain=poseChain(from,to,full);
+  const tl=gsap.timeline({defaults:{ease:'power2.inOut'}});
+  tl.set(flow,{attr:{d:OUT[from]},opacity:1}).to(fig,{opacity:0,duration:.12},0);
+  chain.forEach(p=>tl.to(flow,{morphSVG:OUT[p],duration:step}));
+  tl.add(()=>fig.setAttribute('d',FIGS[to])).to(fig,{opacity:1,duration:.18}).to(flow,{opacity:0,duration:.18},'<');
+  const rays=svg.querySelectorAll('.ray'),waves=svg.querySelectorAll('.wave');
+  if(rays.length)tl.fromTo(rays,{scale:1},{scale:1.25,transformOrigin:'50% 50%',duration:.3,stagger:.05,yoyo:true,repeat:1,ease:'sine.inOut'},0);
+  if(waves.length)tl.fromTo(waves,{x:0},{x:10,duration:.5,stagger:.08,yoyo:true,repeat:1,ease:'sine.inOut'},0);
+  return tl;
+}
+function hoverFlow(trigger,svg){
+  let busy=false;
+  const go=()=>{if(busy||reduce||!window.MorphSVGPlugin)return;busy=true;sealFlow(svg,{full:true,step:.42}).eventCallback('onComplete',()=>busy=false)};
+  trigger.addEventListener('mouseenter',go);trigger.addEventListener('focusin',go);
+  return go;
+}
+
+/* Loader del sello */
+const loader=document.getElementById('loader');
+function finish(){loader.classList.add('done');loader.removeAttribute('style');document.body.style.overflow=''}
+function runLoader(){
+  const seal=document.getElementById('ld-seal'), fig=seal.querySelector('[data-fig]');
+  if(reduce||!window.gsap||!window.MorphSVGPlugin){fig.setAttribute('d',FIGS.logo);if(window.gsap)gsap.set('#ld-ring',{opacity:1});setTimeout(finish,600);return}
+  loader.classList.remove('done');document.body.style.overflow='hidden';
+  fig.setAttribute('d',FIGS['4']);
+  gsap.set(seal,{clearProps:'transform'});gsap.set(loader,{opacity:1});
+  const count={v:0}, cnt=document.getElementById('ld-count');
+  const tl=gsap.timeline({defaults:{ease:'sine.inOut'}});
+  tl.set('#ld-ring',{opacity:0})
+    .set('#ld-progress',{strokeDashoffset:1})
+    .from(['#ld-track','#ld-horizon','#ld-waves','#ld-dots',fig],{opacity:0,duration:.5,ease:'power2.out'},0)
+    .to('#ld-progress',{strokeDashoffset:0,duration:2.4,ease:'power1.inOut'},0)
+    .to(count,{v:100,duration:2.4,ease:'power1.inOut',onUpdate:()=>cnt.textContent=Math.round(count.v)},0)
+    .from('#ld-arcs path',{opacity:0,scale:.6,transformOrigin:'50% 100%',duration:.8,stagger:.1,ease:'power3.out'},.2)
+    .from('#ld-rays path',{opacity:0,scale:0,transformOrigin:'50% 50%',duration:.6,stagger:.09,ease:'back.out(2)'},.35)
+    .fromTo('#ld-waves path',{x:-8},{x:8,duration:1.2,repeat:1,yoyo:true,stagger:.12},.2)
+    .add(sealFlow(seal,{from:'4',to:'logo',step:.6}),.45)
+    .to('#ld-ring',{opacity:1,duration:.4},2.25)
+    .to(['#ld-progress','#ld-track',cnt],{opacity:0,duration:.35},2.35);
+  tl.add(()=>{
+    const a=seal.getBoundingClientRect(), b=document.getElementById('hd-seal').getBoundingClientRect();
+    const s=b.width/a.width;
+    gsap.timeline({onComplete:()=>{finish();gsap.set(['#ld-progress','#ld-track',cnt],{opacity:1})}})
+      .to(seal,{x:(b.left+b.width/2)-(a.left+a.width/2),y:(b.top+b.height/2)-(a.top+a.height/2),scale:s,duration:.8,ease:'power3.inOut'})
+      .to(loader,{backgroundColor:'rgba(32,19,14,0)',duration:.5,ease:'power2.out'},.35);
+  },2.6);
+}
+if(window.gsap&&window.MorphSVGPlugin)gsap.registerPlugin(MorphSVGPlugin);
+runLoader();
+document.getElementById('replay').addEventListener('click',()=>{scrollTo({top:0});setTimeout(runLoader,50)});
+
+/* Hover del logo (header y footer) y de las cards de clases */
+document.querySelectorAll('.brand').forEach(b=>{const s=b.querySelector('svg.seal');if(s)hoverFlow(b,s)});
+const touch=matchMedia('(hover: none)').matches;
+document.querySelectorAll('.family').forEach(card=>{
+  const s=card.querySelector('svg.seal');if(!s)return;const go=hoverFlow(card,s);
+  if(touch&&!reduce)setTimeout(()=>onView(card,go,.6),0);
+});
+
+/* Aparición por visibilidad (IntersectionObserver): funciona aunque la página esté dentro de un marco */
+function onView(el,fn,threshold=.35){
+  if(!('IntersectionObserver' in window)){fn();return}
+  const io=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){io.disconnect();fn()}}),{threshold});io.observe(el);
+}
+if(window.gsap&&!reduce){
+  document.querySelectorAll('.sep').forEach(s=>{
+    gsap.set(s,{clipPath:'inset(0 100% 0 0)'});
+    onView(s.parentElement,()=>gsap.to(s,{clipPath:'inset(0 0% 0 0)',duration:1.8,ease:'power2.inOut'}),.5);
+  });
+  document.querySelectorAll('.reveal').forEach(el=>{
+    gsap.set(el,{y:34});
+    onView(el,()=>gsap.to(el,{y:0,duration:1.1,ease:'expo.out'}),.15);
+  });
+  const inv=document.querySelector('.invert'), ph=document.querySelector('.photo-seal');
+  gsap.set(inv,{rotation:180,transformOrigin:'50% 50%'});
+  gsap.set(ph,{clipPath:'circle(42% at 50% 45%)'});
+  onView(document.getElementById('somos'),()=>{
+    gsap.to(inv,{rotation:0,duration:1.8,ease:'power3.inOut',delay:.2});
+    gsap.to(ph,{clipPath:'circle(85% at 50% 45%)',duration:1.6,ease:'power2.inOut'});
+  },.3);
+  /* Efectos ligados al recorrido del scroll (si el scroll no llega, quedan quietos y visibles) */
+  if(window.ScrollTrigger){
+    gsap.registerPlugin(ScrollTrigger);
+    gsap.to('#wavetp',{attr:{startOffset:'-38%'},ease:'none',scrollTrigger:{trigger:'.hero',start:'top top',end:'bottom top',scrub:1}});
+    gsap.fromTo('.formaciones .giant-wrap',{yPercent:-16},{yPercent:16,ease:'none',scrollTrigger:{trigger:'.formaciones',start:'top bottom',end:'bottom top',scrub:.6}});
+  }
+}
+</script>
+</body>
+</html>

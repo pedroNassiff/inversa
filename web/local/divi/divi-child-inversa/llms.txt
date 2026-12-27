@@ -1,0 +1,28 @@
+# Inversa Estudio
+
+> Estudio de handstands (verticales), yoga y movimiento frente al mar en Poblenou, Barcelona. Clases desde cero hasta niveles avanzados, con una metodología que integra circo, danza y yoga: biomecánica, flexibilidad activa, control motor y entrenamiento progresivo. Clases en español, con algunas en inglés y ruso.
+
+## Clases
+
+- [Nuestras clases]({{home}}/nuestras-clases/): handstands e invertidas, yoga (Power Vinyasa, Deep Vinyasa, Rocket, Astro-Yoga), fuerza y movimiento (Calistenia, Animal Flow) y somático (Bioenergética).
+- [Horario y reservas]({{home}}/reserva-tu-clase/): horario semanal de lunes a viernes; reservas online con Eversports.
+- [Talleres]({{home}}/talleres/): talleres y eventos los fines de semana.
+
+## Formación y retiros
+
+- [Formaciones]({{home}}/formaciones/): programas para profundizar en las invertidas y en su enseñanza.
+- [Retiros]({{home}}/retiros/): retiros de verticales y movimiento.
+
+## El estudio
+
+- [Somos]({{home}}/bio/): Flor dos Santos, creadora de Inversa, y el equipo de profes.
+- [Alquiler de sala]({{home}}/alquiler/): sala disponible por horas para clases, talleres y sesiones.
+- [Journal]({{home}}/journal/): artículos sobre técnica, método y cuerpo.
+
+## Contacto
+
+- Dirección: Passeig de Garcia Fària, 21, Poblenou, Barcelona
+- Instagram: https://www.instagram.com/inversa.bcn/
+- WhatsApp: +34 664 193 880
+- Email: hola@inversaestudio.com
+- Idiomas de la web: español, catalán e inglés

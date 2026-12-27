@@ -1,0 +1,23 @@
+/* Retiro: barra superior y popup (inc/retiro.php). Solo /retiros/. */
+body.inv-retiro-on { padding-top: 36px; }
+body.inv-retiro-on .site-header { top: 36px; }
+.inv-retiro-bar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 9000; display: flex; align-items: center; background: var(--bordo, #7B3E43); color: var(--arena, #E2DABD); font-family: var(--body, "Juturu", sans-serif); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; overflow: hidden; }
+.inv-retiro-bar__track { display: flex; gap: 64px; white-space: nowrap; padding-left: 100%; animation: inv-retiro-scroll 26s linear infinite; }
+.inv-retiro-bar__track span { flex: 0 0 auto; }
+@keyframes inv-retiro-scroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+.inv-retiro-bar__cta { position: absolute; right: 0; top: 0; height: 36px; display: flex; align-items: center; padding: 0 18px; background: var(--cacao, #20130E); color: var(--arena, #E2DABD); text-decoration: none; }
+.inv-retiro-bar__cta:hover { color: var(--rosa-claro, #D3A5A2); }
+@media (prefers-reduced-motion: reduce) { .inv-retiro-bar__track { animation: none; padding-left: 24px; } }
+
+.inv-retiro-pop { position: fixed; inset: 0; z-index: 9500; display: grid; place-items: center; background: rgba(32, 19, 14, .72); padding: 24px; }
+.inv-retiro-pop[hidden] { display: none; }
+.inv-retiro-pop__box { position: relative; max-width: 520px; width: 100%; background: var(--cacao, #20130E); color: var(--arena, #E2DABD); padding: 48px 40px; border-radius: 4px; }
+.inv-retiro-pop__x { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: inherit; font-size: 28px; line-height: 1; cursor: pointer; }
+.inv-retiro-pop__kicker { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--rosa-claro, #D3A5A2); margin: 0 0 12px; }
+.inv-retiro-pop h2 { font-family: var(--display, "Geloura", serif); font-size: clamp(48px, 9vw, 72px); line-height: 1; margin: 0 0 8px; }
+.inv-retiro-pop__dates { font-size: 18px; margin: 0 0 18px; }
+.inv-retiro-pop__lead { font-size: 16px; line-height: 1.6; margin: 0 0 18px; }
+.inv-retiro-pop__data { list-style: none; padding: 0; margin: 0 0 26px; font-size: 14px; }
+.inv-retiro-pop__data li { padding: 6px 0; border-top: 1px solid rgba(226, 218, 189, .2); }
+.inv-retiro-pop__cta { display: inline-block; padding: 14px 26px; border-radius: 999px; background: var(--arena, #E2DABD); color: var(--cacao, #20130E); text-decoration: none; font-weight: 500; }
+@media (max-width: 600px) { .inv-retiro-pop__box { padding: 36px 24px; } }
